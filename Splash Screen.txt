@@ -1,0 +1,9 @@
+AppBar(
+  title: Row(
+    children: [
+      Image.asset('assets/app_icon_mini.png', height: 28),
+      SizedBox(width: 8),
+      Text('Peça & Garantia'),
+    ],
+  ),
+)
