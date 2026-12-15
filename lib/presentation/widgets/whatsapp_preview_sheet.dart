@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../../core/l10n/app_localizations.dart';
 import '../../core/theme/app_theme.dart';
 
 class WhatsAppPreviewSheet extends StatelessWidget {
@@ -29,29 +30,31 @@ class WhatsAppPreviewSheet extends StatelessWidget {
   }
 
   Future<void> _copyText(BuildContext context) async {
+    final l10n = context.l10n;
     await Clipboard.setData(ClipboardData(text: receiptText));
     if (!context.mounted) return;
     Navigator.of(context).pop();
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Resumo copiado para a área de transferência!'),
+      SnackBar(
+        content: Text(l10n.copiedToClipboard),
       ),
     );
   }
 
   Future<void> _shareText(BuildContext context) async {
+    final l10n = context.l10n;
     try {
       await SharePlus.instance.share(
         ShareParams(
           text: receiptText,
-          subject: 'Resumo de Atendimento - Peça & Garantia',
+          subject: l10n.whatsAppShareSubject,
         ),
       );
     } catch (e) {
       if (!context.mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Não foi possível abrir o compartilhamento: $e'),
+          content: Text(l10n.shareError(e)),
         ),
       );
     }
@@ -59,6 +62,8 @@ class WhatsAppPreviewSheet extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
+
     return Padding(
       padding: EdgeInsets.fromLTRB(
         20,
@@ -96,21 +101,21 @@ class WhatsAppPreviewSheet extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 12),
-              const Expanded(
+              Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Resumo para WhatsApp',
-                      style: TextStyle(
+                      l10n.whatsAppSheetTitle,
+                      style: const TextStyle(
                         fontSize: 17,
                         fontWeight: FontWeight.w700,
                         color: AppColors.textPrimary,
                       ),
                     ),
                     Text(
-                      'Prévia pronta para enviar ao cliente',
-                      style: TextStyle(
+                      l10n.whatsAppSheetSubtitle,
+                      style: const TextStyle(
                         fontSize: 13,
                         color: AppColors.textSecondary,
                       ),
@@ -121,7 +126,7 @@ class WhatsAppPreviewSheet extends StatelessWidget {
               IconButton(
                 onPressed: () => Navigator.of(context).pop(),
                 icon: const Icon(Icons.close),
-                tooltip: 'Fechar',
+                tooltip: l10n.close,
               ),
             ],
           ),
@@ -155,7 +160,7 @@ class WhatsAppPreviewSheet extends StatelessWidget {
                 child: OutlinedButton.icon(
                   onPressed: () => _copyText(context),
                   icon: const Icon(Icons.copy_rounded, size: 19),
-                  label: const Text('Copiar'),
+                  label: Text(l10n.copyButton),
                 ),
               ),
               const SizedBox(width: 12),
@@ -167,7 +172,7 @@ class WhatsAppPreviewSheet extends StatelessWidget {
                   ),
                   onPressed: () => _shareText(context),
                   icon: const Icon(Icons.share_rounded, size: 19),
-                  label: const Text('Compartilhar'),
+                  label: Text(l10n.shareButton),
                 ),
               ),
             ],

@@ -1,14 +1,26 @@
 import 'dart:io';
+import 'dart:ui';
 
 import 'package:flutter/foundation.dart';
 
+import '../../core/l10n/app_localizations.dart';
+import '../../core/utils/warranty_calculator.dart';
 import '../../core/utils/whatsapp_formatter.dart';
 import '../../data/models/app_settings.dart';
 import '../../data/models/appliance_model.dart';
 import '../../data/models/client_model.dart';
+import '../../data/models/expense_model.dart';
 import '../../data/models/service_order_view.dart';
+import '../../data/models/wallet_models.dart';
 import '../../data/repositories/service_repository.dart';
 import '../../data/services/json_backup_service.dart';
+
+enum WalletPeriod {
+  monthly,
+  quarterly,
+  semiannual,
+  annual,
+}
 
 class NewOrderPrefill {
   const NewOrderPrefill({
@@ -28,10 +40,16 @@ class AppStateProvider extends ChangeNotifier {
     required this._backupService,
   });
 
+  static const int tabSearch = 0;
+  static const int tabNewOrder = 1;
+  static const int tabHistory = 2;
+  static const int tabWallet = 3;
+  static const int tabSettings = 4;
+
   final ServiceRepository _repository;
   final JsonBackupService _backupService;
 
-  final List<int> _tabHistory = <int>[0];
+  final List<int> _tabHistory = <int>[tabSearch];
   bool _isInitialized = false;
   bool _isLoading = false;
 
@@ -41,6 +59,10 @@ class AppStateProvider extends ChangeNotifier {
   int? _selectedClientId;
   List<ServiceOrderView> _clientHistoryOrders = const <ServiceOrderView>[];
   ServiceOrderView? _selectedOrder;
+
+  WalletPeriod _walletPeriod = WalletPeriod.monthly;
+  DateTime _walletAnchorDate = WarrantyCalculator.dateOnly(DateTime.now());
+  WalletReport? _walletReport;
 
   AppSettings _settings = const AppSettings();
 
@@ -60,7 +82,14 @@ class AppStateProvider extends ChangeNotifier {
   List<ServiceOrderView> get clientHistoryOrders => _clientHistoryOrders;
   ServiceOrderView? get selectedOrder => _selectedOrder;
 
+  WalletPeriod get walletPeriod => _walletPeriod;
+  DateTime get walletAnchorDate => _walletAnchorDate;
+  WalletReport? get walletReport => _walletReport;
+
   AppSettings get settings => _settings;
+  AppLanguage get language => _settings.language;
+  Locale get locale => _settings.language.locale;
+  AppLocalizations get l10n => AppLocalizations.ofLanguage(language);
   NewOrderPrefill get prefill => _prefill;
 
   Future<void> initialize() async {
@@ -82,6 +111,7 @@ class AppStateProvider extends ChangeNotifier {
             : latest;
       }
 
+      await _refreshWalletReportInternal();
       _isInitialized = true;
     } finally {
       _isLoading = false;
@@ -90,14 +120,21 @@ class AppStateProvider extends ChangeNotifier {
   }
 
   void _pushTab(int index) {
-    if (index < 0 || index > 3 || _tabHistory.last == index) return;
+    if (index < tabSearch || index > tabSettings || _tabHistory.last == index) {
+      return;
+    }
     _tabHistory.add(index);
   }
 
   void setTabIndex(int index) {
-    if (index < 0 || index > 3 || index == currentTabIndex) return;
+    if (index < tabSearch || index > tabSettings || index == currentTabIndex) {
+      return;
+    }
     _pushTab(index);
     notifyListeners();
+    if (index == tabWallet) {
+      refreshWalletReport();
+    }
   }
 
   /// Navigates back to the previously visited tab.
@@ -110,6 +147,99 @@ class AppStateProvider extends ChangeNotifier {
     _tabHistory.removeLast();
     notifyListeners();
     return true;
+  }
+
+  ({DateTime start, DateTime end}) walletDateRange({
+    WalletPeriod? period,
+    DateTime? anchorDate,
+  }) {
+    final p = period ?? _walletPeriod;
+    final anchor = anchorDate ?? _walletAnchorDate;
+
+    switch (p) {
+      case WalletPeriod.monthly:
+        final start = DateTime(anchor.year, anchor.month, 1);
+        final end = DateTime(
+          anchor.year,
+          anchor.month,
+          WarrantyCalculator.daysInMonth(anchor.year, anchor.month),
+        );
+        return (start: start, end: end);
+      case WalletPeriod.quarterly:
+        final quarterStartMonth = ((anchor.month - 1) ~/ 3) * 3 + 1;
+        final quarterEndMonth = quarterStartMonth + 2;
+        final start = DateTime(anchor.year, quarterStartMonth, 1);
+        final end = DateTime(
+          anchor.year,
+          quarterEndMonth,
+          WarrantyCalculator.daysInMonth(anchor.year, quarterEndMonth),
+        );
+        return (start: start, end: end);
+      case WalletPeriod.semiannual:
+        final semesterStartMonth = anchor.month <= 6 ? 1 : 7;
+        final semesterEndMonth = semesterStartMonth + 5;
+        final start = DateTime(anchor.year, semesterStartMonth, 1);
+        final end = DateTime(
+          anchor.year,
+          semesterEndMonth,
+          WarrantyCalculator.daysInMonth(anchor.year, semesterEndMonth),
+        );
+        return (start: start, end: end);
+      case WalletPeriod.annual:
+        final start = DateTime(anchor.year, 1, 1);
+        final end = DateTime(anchor.year, 12, 31);
+        return (start: start, end: end);
+    }
+  }
+
+  Future<void> _refreshWalletReportInternal() async {
+    final range = walletDateRange();
+    _walletReport = await _repository.getWalletReport(
+      startDate: range.start,
+      endDate: range.end,
+    );
+  }
+
+  Future<void> refreshWalletReport() async {
+    await _refreshWalletReportInternal();
+    notifyListeners();
+  }
+
+  Future<void> setWalletPeriod(WalletPeriod period) async {
+    _walletPeriod = period;
+    await _refreshWalletReportInternal();
+    notifyListeners();
+  }
+
+  Future<void> shiftWalletPeriod(int delta) async {
+    switch (_walletPeriod) {
+      case WalletPeriod.monthly:
+        _walletAnchorDate = DateTime(
+          _walletAnchorDate.year,
+          _walletAnchorDate.month + delta,
+          1,
+        );
+      case WalletPeriod.quarterly:
+        _walletAnchorDate = DateTime(
+          _walletAnchorDate.year,
+          _walletAnchorDate.month + (delta * 3),
+          1,
+        );
+      case WalletPeriod.semiannual:
+        _walletAnchorDate = DateTime(
+          _walletAnchorDate.year,
+          _walletAnchorDate.month + (delta * 6),
+          1,
+        );
+      case WalletPeriod.annual:
+        _walletAnchorDate = DateTime(
+          _walletAnchorDate.year + delta,
+          1,
+          1,
+        );
+    }
+    await _refreshWalletReportInternal();
+    notifyListeners();
   }
 
   Future<void> updateSearchQuery(String query) async {
@@ -136,6 +266,7 @@ class AppStateProvider extends ChangeNotifier {
         _selectedOrder = _clientHistoryOrders.first;
       }
     }
+    await _refreshWalletReportInternal();
     notifyListeners();
   }
 
@@ -151,7 +282,17 @@ class AppStateProvider extends ChangeNotifier {
         : (_clientHistoryOrders.isNotEmpty
             ? _clientHistoryOrders.first
             : orderView);
-    _pushTab(2);
+    _pushTab(tabHistory);
+    notifyListeners();
+  }
+
+  Future<void> openClientHistoryByClientId(int clientId) async {
+    final orders = await _repository.getClientOrders(clientId);
+    if (orders.isEmpty) return;
+    _selectedClientId = clientId;
+    _clientHistoryOrders = orders;
+    _selectedOrder = orders.first;
+    _pushTab(tabHistory);
     notifyListeners();
   }
 
@@ -170,7 +311,7 @@ class AppStateProvider extends ChangeNotifier {
       client: client,
       appliance: appliance,
     );
-    _pushTab(1);
+    _pushTab(tabNewOrder);
     notifyListeners();
   }
 
@@ -197,6 +338,7 @@ class AppStateProvider extends ChangeNotifier {
     required int amountCents,
     required bool noWarranty,
     required int warrantyMonths,
+    List<ExpenseModel> expenses = const <ExpenseModel>[],
   }) async {
     final created = await _repository.createCompleteOrder(
       existingClientId: existingClientId,
@@ -213,17 +355,65 @@ class AppStateProvider extends ChangeNotifier {
       amountCents: amountCents,
       noWarranty: noWarranty,
       warrantyMonths: warrantyMonths,
+      expenses: expenses,
     );
 
     _orders = await _repository.searchOrders(_searchQuery);
     _selectedClientId = created.clientId;
     _clientHistoryOrders = await _repository.getClientOrders(created.clientId);
     _selectedOrder = created;
+    await _refreshWalletReportInternal();
     _prefillCounter += 1;
     _prefill = NewOrderPrefill(nonce: _prefillCounter);
-    _pushTab(2);
+    _pushTab(tabHistory);
     notifyListeners();
     return created;
+  }
+
+  Future<ServiceOrderView> updateOrder({
+    required int orderId,
+    required int clientId,
+    required int applianceId,
+    required String clientName,
+    String? clientPhone,
+    String? clientAddress,
+    required String applianceType,
+    String? applianceBrandModel,
+    String? applianceNotes,
+    required DateTime serviceDate,
+    required String defectDescription,
+    required String partsReplaced,
+    required int amountCents,
+    required bool noWarranty,
+    required int warrantyMonths,
+    List<ExpenseModel> expenses = const <ExpenseModel>[],
+  }) async {
+    final updated = await _repository.updateCompleteOrder(
+      orderId: orderId,
+      clientId: clientId,
+      applianceId: applianceId,
+      clientName: clientName,
+      clientPhone: clientPhone,
+      clientAddress: clientAddress,
+      applianceType: applianceType,
+      applianceBrandModel: applianceBrandModel,
+      applianceNotes: applianceNotes,
+      serviceDate: serviceDate,
+      defectDescription: defectDescription,
+      partsReplaced: partsReplaced,
+      amountCents: amountCents,
+      noWarranty: noWarranty,
+      warrantyMonths: warrantyMonths,
+      expenses: expenses,
+    );
+
+    _orders = await _repository.searchOrders(_searchQuery);
+    _selectedClientId = updated.clientId;
+    _clientHistoryOrders = await _repository.getClientOrders(updated.clientId);
+    _selectedOrder = updated;
+    await _refreshWalletReportInternal();
+    notifyListeners();
+    return updated;
   }
 
   Future<void> deleteOrder(int orderId) async {
@@ -246,12 +436,20 @@ class AppStateProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<void> setLanguage(AppLanguage newLanguage) async {
+    if (_settings.language == newLanguage) return;
+    final updated = _settings.copyWith(languageCode: newLanguage.code);
+    await _repository.saveSettings(updated);
+    _settings = updated;
+    notifyListeners();
+  }
+
   Future<File> exportBackupFile() {
     return _backupService.createExportFile();
   }
 
   BackupPayload parseAndValidateBackup(String jsonContent) {
-    return _backupService.parseAndValidate(jsonContent);
+    return _backupService.parseAndValidate(jsonContent, l10n: l10n);
   }
 
   Future<void> restoreBackup(BackupPayload payload) async {
@@ -272,6 +470,7 @@ class AppStateProvider extends ChangeNotifier {
       _clientHistoryOrders = const <ServiceOrderView>[];
       _selectedOrder = null;
     }
+    await _refreshWalletReportInternal();
     notifyListeners();
   }
 
@@ -290,6 +489,7 @@ class AppStateProvider extends ChangeNotifier {
       warrantyEndDate: view.order.warrantyEndDateTime,
       technicianName: _settings.technicianName,
       technicianPhone: _settings.technicianPhone,
+      l10n: l10n,
     );
   }
 }

@@ -4,10 +4,12 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
+import '../../core/l10n/app_localizations.dart';
 import '../../core/utils/warranty_calculator.dart';
 import '../models/app_settings.dart';
 import '../models/appliance_model.dart';
 import '../models/client_model.dart';
+import '../models/expense_model.dart';
 import '../models/service_order_model.dart';
 import '../repositories/service_repository.dart';
 
@@ -19,6 +21,7 @@ class BackupPayload {
     required this.clients,
     required this.appliances,
     required this.serviceOrders,
+    this.expenses = const <ExpenseModel>[],
   });
 
   final int schemaVersion;
@@ -27,18 +30,19 @@ class BackupPayload {
   final List<ClientModel> clients;
   final List<ApplianceModel> appliances;
   final List<ServiceOrderModel> serviceOrders;
+  final List<ExpenseModel> expenses;
 }
 
 class JsonBackupService {
   JsonBackupService({required this._repository});
 
-  static const int currentSchemaVersion = 1;
+  static const int currentSchemaVersion = 2;
   static const String appIdentifier = 'peca_e_garantia';
 
   final ServiceRepository _repository;
 
-  /// Serializes settings, clients, appliances and service orders into readable,
-  /// unencrypted UTF-8 JSON.
+  /// Serializes settings, clients, appliances, service orders and expenses
+  /// into readable, unencrypted UTF-8 JSON.
   Future<String> buildBackupJson() async {
     final settings = await _repository.loadSettings();
     final raw = await _repository.getAllRawData();
@@ -53,6 +57,8 @@ class JsonBackupService {
           raw.appliances.map((a) => a.toMap(includeId: true)).toList(),
       'service_orders':
           raw.serviceOrders.map((o) => o.toMap(includeId: true)).toList(),
+      'service_order_expenses':
+          raw.expenses.map((e) => e.toMap(includeId: true)).toList(),
     };
 
     const encoder = JsonEncoder.withIndent('  ');
@@ -81,25 +87,25 @@ class JsonBackupService {
 
   /// Parses and validates the schema and referential integrity of an imported
   /// JSON backup before prompting user confirmation.
-  BackupPayload parseAndValidate(String jsonContent) {
+  /// Remains backward-compatible with schema v1 backups without expenses.
+  BackupPayload parseAndValidate(
+    String jsonContent, {
+    AppLocalizations l10n = AppLocalizations.pt,
+  }) {
     final Object? decoded;
     try {
       decoded = jsonDecode(jsonContent);
     } catch (_) {
-      throw const FormatException(
-        'O arquivo selecionado não contém um JSON válido.',
-      );
+      throw FormatException(l10n.backupErrorInvalidJson);
     }
 
     if (decoded is! Map<String, dynamic>) {
-      throw const FormatException(
-        'Estrutura de backup inválida: o conteúdo raiz deve ser um objeto JSON.',
-      );
+      throw FormatException(l10n.backupErrorRootObject);
     }
 
     final schemaVersion = (decoded['schema_version'] as num?)?.toInt() ?? 1;
     if (schemaVersion < 1) {
-      throw const FormatException('Versão de backup não suportada.');
+      throw FormatException(l10n.backupErrorUnsupportedVersion);
     }
 
     final rawClients = decoded['clients'];
@@ -107,9 +113,7 @@ class JsonBackupService {
     final rawOrders = decoded['service_orders'];
 
     if (rawClients is! List || rawAppliances is! List || rawOrders is! List) {
-      throw const FormatException(
-        'Arquivo de backup incompleto: as listas clients, appliances e service_orders são obrigatórias.',
-      );
+      throw FormatException(l10n.backupErrorMissingLists);
     }
 
     final rawSettings = decoded['settings'];
@@ -121,16 +125,14 @@ class JsonBackupService {
     final clientIds = <int>{};
     for (final entry in rawClients) {
       if (entry is! Map<String, dynamic>) {
-        throw const FormatException('Registro de cliente inválido no backup.');
+        throw FormatException(l10n.backupErrorInvalidClient);
       }
       final client = ClientModel.fromMap(entry);
       if (client.id == null || client.name.trim().isEmpty) {
-        throw const FormatException(
-          'Cliente inválido no backup: id e nome são obrigatórios.',
-        );
+        throw FormatException(l10n.backupErrorClientMissingFields);
       }
       if (!clientIds.add(client.id!)) {
-        throw FormatException('ID de cliente duplicado no backup: ${client.id}.');
+        throw FormatException(l10n.backupErrorDuplicateClientId(client.id!));
       }
       clients.add(client);
     }
@@ -139,27 +141,23 @@ class JsonBackupService {
     final applianceIds = <int>{};
     for (final entry in rawAppliances) {
       if (entry is! Map<String, dynamic>) {
-        throw const FormatException('Registro de aparelho inválido no backup.');
+        throw FormatException(l10n.backupErrorInvalidAppliance);
       }
       if (entry['client_id'] is! num) {
-        throw const FormatException(
-          'Aparelho inválido no backup: client_id ausente.',
-        );
+        throw FormatException(l10n.backupErrorApplianceMissingClient);
       }
       final appliance = ApplianceModel.fromMap(entry);
       if (appliance.id == null || appliance.type.trim().isEmpty) {
-        throw const FormatException(
-          'Aparelho inválido no backup: id e tipo são obrigatórios.',
-        );
+        throw FormatException(l10n.backupErrorApplianceMissingFields);
       }
       if (!clientIds.contains(appliance.clientId)) {
         throw FormatException(
-          'Inconsistência no backup: aparelho ${appliance.id} aponta para cliente inexistente (${appliance.clientId}).',
+          l10n.backupErrorApplianceOrphan(appliance.id!, appliance.clientId),
         );
       }
       if (!applianceIds.add(appliance.id!)) {
         throw FormatException(
-          'ID de aparelho duplicado no backup: ${appliance.id}.',
+          l10n.backupErrorDuplicateApplianceId(appliance.id!),
         );
       }
       appliances.add(appliance);
@@ -169,33 +167,51 @@ class JsonBackupService {
     final orderIds = <int>{};
     for (final entry in rawOrders) {
       if (entry is! Map<String, dynamic>) {
-        throw const FormatException(
-          'Registro de ordem de serviço inválido no backup.',
-        );
+        throw FormatException(l10n.backupErrorInvalidOrder);
       }
       if (entry['appliance_id'] is! num || entry['service_date'] is! String) {
-        throw const FormatException(
-          'OS inválida no backup: appliance_id e service_date são obrigatórios.',
-        );
+        throw FormatException(l10n.backupErrorOrderMissingFields);
       }
       final order = ServiceOrderModel.fromMap(entry);
       if (order.id == null) {
-        throw const FormatException('OS inválida no backup: id ausente.');
+        throw FormatException(l10n.backupErrorOrderMissingId);
       }
       if (!applianceIds.contains(order.applianceId)) {
         throw FormatException(
-          'Inconsistência no backup: OS ${order.id} aponta para aparelho inexistente (${order.applianceId}).',
+          l10n.backupErrorOrderOrphan(order.id!, order.applianceId),
         );
       }
-      // Validate ISO date format
       WarrantyCalculator.parseIsoDate(order.serviceDate);
       if (!order.noWarranty && order.warrantyEndDate != null) {
         WarrantyCalculator.parseIsoDate(order.warrantyEndDate!);
       }
       if (!orderIds.add(order.id!)) {
-        throw FormatException('ID de OS duplicado no backup: ${order.id}.');
+        throw FormatException(l10n.backupErrorDuplicateOrderId(order.id!));
       }
       serviceOrders.add(order);
+    }
+
+    final expenses = <ExpenseModel>[];
+    final rawExpenses = decoded['service_order_expenses'];
+    if (rawExpenses != null) {
+      if (rawExpenses is! List) {
+        throw FormatException(l10n.backupErrorInvalidExpense);
+      }
+      for (final entry in rawExpenses) {
+        if (entry is! Map<String, dynamic>) {
+          throw FormatException(l10n.backupErrorInvalidExpense);
+        }
+        final expense = ExpenseModel.fromMap(entry);
+        if (expense.serviceOrderId == null) {
+          throw FormatException(l10n.backupErrorInvalidExpense);
+        }
+        if (!orderIds.contains(expense.serviceOrderId)) {
+          throw FormatException(
+            l10n.backupErrorExpenseOrphan(expense.serviceOrderId!),
+          );
+        }
+        expenses.add(expense);
+      }
     }
 
     return BackupPayload(
@@ -205,6 +221,7 @@ class JsonBackupService {
       clients: clients,
       appliances: appliances,
       serviceOrders: serviceOrders,
+      expenses: expenses,
     );
   }
 
@@ -214,6 +231,7 @@ class JsonBackupService {
       clients: payload.clients,
       appliances: payload.appliances,
       serviceOrders: payload.serviceOrders,
+      expenses: payload.expenses,
       settings: payload.settings,
     );
   }

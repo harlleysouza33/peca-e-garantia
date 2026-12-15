@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../../core/l10n/app_localizations.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/warranty_calculator.dart';
 import '../../data/models/app_settings.dart';
@@ -25,6 +26,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   int _defaultWarrantyMonths = 3;
   bool _defaultNoWarranty = false;
+  AppLanguage _selectedLanguage = AppLanguage.pt;
 
   bool _isSaving = false;
   bool _isExporting = false;
@@ -40,10 +42,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
             settings.defaultWarrantyMonths ||
         _lastSyncedSettings!.defaultNoWarranty != settings.defaultNoWarranty ||
         _lastSyncedSettings!.technicianName != settings.technicianName ||
-        _lastSyncedSettings!.technicianPhone != settings.technicianPhone) {
+        _lastSyncedSettings!.technicianPhone != settings.technicianPhone ||
+        _lastSyncedSettings!.languageCode != settings.languageCode) {
       _lastSyncedSettings = settings;
       _defaultWarrantyMonths = settings.defaultWarrantyMonths;
       _defaultNoWarranty = settings.defaultNoWarranty;
+      _selectedLanguage = settings.language;
       _techNameController.text = settings.technicianName;
       _techPhoneController.text = settings.technicianPhone;
     }
@@ -56,7 +60,25 @@ class _SettingsScreenState extends State<SettingsScreen> {
     super.dispose();
   }
 
+  Future<void> _selectLanguage(AppLanguage language) async {
+    if (_selectedLanguage == language) return;
+    setState(() => _selectedLanguage = language);
+
+    final appState = context.read<AppStateProvider>();
+    await appState.setLanguage(language);
+    _lastSyncedSettings = appState.settings;
+
+    if (!mounted) return;
+    final newL10n = AppLocalizations.ofLanguage(language);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(newL10n.languageChangedMessage(language.nativeName)),
+      ),
+    );
+  }
+
   Future<void> _saveSettings() async {
+    final l10n = context.l10n;
     setState(() => _isSaving = true);
     try {
       final updated = AppSettings(
@@ -64,19 +86,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
         defaultNoWarranty: _defaultNoWarranty,
         technicianName: _techNameController.text.trim(),
         technicianPhone: _techPhoneController.text.trim(),
+        languageCode: _selectedLanguage.code,
       );
       await context.read<AppStateProvider>().saveSettings(updated);
       _lastSyncedSettings = updated;
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Configurações salvas com sucesso!'),
+        SnackBar(
+          content: Text(l10n.settingsSavedSuccess),
         ),
       );
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Erro ao salvar configurações: $e')),
+        SnackBar(content: Text(l10n.errorSavingSettings(e))),
       );
     } finally {
       if (mounted) {
@@ -86,28 +109,29 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Future<void> _exportBackup() async {
+    final l10n = context.l10n;
     setState(() => _isExporting = true);
     try {
       final file = await context.read<AppStateProvider>().exportBackupFile();
       await SharePlus.instance.share(
         ShareParams(
           files: <XFile>[XFile(file.path, mimeType: 'application/json')],
-          subject: 'Backup Peça & Garantia (.json)',
-          text: 'Backup local do aplicativo Peça & Garantia.',
+          subject: l10n.backupShareSubject,
+          text: l10n.backupShareText,
         ),
       );
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            'Backup gerado: ${file.uri.pathSegments.last}',
+            l10n.backupGeneratedMessage(file.uri.pathSegments.last),
           ),
         ),
       );
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Erro ao exportar backup: $e')),
+        SnackBar(content: Text(l10n.errorExportingBackup(e))),
       );
     } finally {
       if (mounted) {
@@ -117,6 +141,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Future<void> _importBackup() async {
+    final l10n = context.l10n;
     setState(() => _isImporting = true);
     try {
       final result = await FilePicker.platform.pickFiles(
@@ -136,7 +161,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       } else if (pickedFile.path != null) {
         jsonContent = await File(pickedFile.path!).readAsString(encoding: utf8);
       } else {
-        throw const FormatException('Não foi possível ler o arquivo selecionado.');
+        throw FormatException(l10n.cannotReadSelectedFile);
       }
 
       if (!mounted) return;
@@ -147,23 +172,23 @@ class _SettingsScreenState extends State<SettingsScreen> {
         context: context,
         builder: (dialogContext) {
           return AlertDialog(
-            title: const Text('Restaurar Backup'),
+            title: Text(l10n.restoreDialogTitle),
             content: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
-                  'Substituir dados atuais pelos dados do backup?',
-                  style: TextStyle(fontWeight: FontWeight.w700),
+                Text(
+                  l10n.restoreDialogQuestion,
+                  style: const TextStyle(fontWeight: FontWeight.w700),
                 ),
                 const SizedBox(height: 12),
-                Text('• Clientes: ${payload.clients.length}'),
-                Text('• Aparelhos: ${payload.appliances.length}'),
-                Text('• Ordens de Serviço: ${payload.serviceOrders.length}'),
+                Text(l10n.restoreClientsCount(payload.clients.length)),
+                Text(l10n.restoreAppliancesCount(payload.appliances.length)),
+                Text(l10n.restoreOrdersCount(payload.serviceOrders.length)),
                 const SizedBox(height: 10),
-                const Text(
-                  'Esta ação substituirá todos os registros atuais salvos neste dispositivo.',
-                  style: TextStyle(
+                Text(
+                  l10n.restoreDialogWarning,
+                  style: const TextStyle(
                     fontSize: 12.5,
                     color: AppColors.textSecondary,
                   ),
@@ -173,11 +198,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
             actions: [
               TextButton(
                 onPressed: () => Navigator.of(dialogContext).pop(false),
-                child: const Text('Cancelar'),
+                child: Text(l10n.cancel),
               ),
               FilledButton(
                 onPressed: () => Navigator.of(dialogContext).pop(true),
-                child: const Text('Substituir e Restaurar'),
+                child: Text(l10n.restoreConfirmButton),
               ),
             ],
           );
@@ -187,10 +212,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
       if (confirmed == true && mounted) {
         await appState.restoreBackup(payload);
         if (!mounted) return;
+        final updatedL10n = appState.l10n;
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              'Backup restaurado! ${payload.serviceOrders.length} OS importadas.',
+              updatedL10n.backupRestoredSuccess(payload.serviceOrders.length),
             ),
           ),
         );
@@ -203,7 +229,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Erro ao importar backup: $e')),
+        SnackBar(content: Text(l10n.errorImportingBackup(e))),
       );
     } finally {
       if (mounted) {
@@ -214,9 +240,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
+
     return Scaffold(
-      appBar: const PecaGarantiaAppBar(
-        subtitle: 'Configurações e Backup',
+      appBar: PecaGarantiaAppBar(
+        subtitle: l10n.settingsAppBarSubtitle,
       ),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
@@ -227,39 +255,103 @@ class _SettingsScreenState extends State<SettingsScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Row(
+                  Row(
                     children: [
-                      Icon(
-                        Icons.verified_user_outlined,
+                      const Icon(
+                        Icons.language_rounded,
                         color: AppColors.navyPrimary,
                         size: 20,
                       ),
-                      SizedBox(width: 8),
-                      Text(
-                        'Garantia Padrão',
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w800,
-                          color: AppColors.navyPrimary,
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          l10n.languageCardTitle,
+                          style: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.navyPrimary,
+                          ),
                         ),
                       ),
                     ],
                   ),
                   const SizedBox(height: 6),
-                  const Text(
-                    'Pré-selecionada automaticamente ao abrir um novo atendimento.',
-                    style: TextStyle(
+                  Text(
+                    l10n.languageCardSubtitle,
+                    style: const TextStyle(
+                      fontSize: 13,
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  SizedBox(
+                    width: double.infinity,
+                    child: SegmentedButton<AppLanguage>(
+                      showSelectedIcon: true,
+                      segments: AppLanguage.values
+                          .map(
+                            (lang) => ButtonSegment<AppLanguage>(
+                              value: lang,
+                              label: Text(lang.nativeName),
+                            ),
+                          )
+                          .toList(),
+                      selected: <AppLanguage>{_selectedLanguage},
+                      onSelectionChanged: (selection) {
+                        if (selection.isNotEmpty) {
+                          _selectLanguage(selection.first);
+                        }
+                      },
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 16),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const Icon(
+                        Icons.verified_user_outlined,
+                        color: AppColors.navyPrimary,
+                        size: 20,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          l10n.defaultWarrantyTitle,
+                          style: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.navyPrimary,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    l10n.defaultWarrantySubtitle,
+                    style: const TextStyle(
                       fontSize: 13,
                       color: AppColors.textSecondary,
                     ),
                   ),
                   const SizedBox(height: 14),
                   DropdownButtonFormField<int>(
-                    key: ValueKey<int>(_defaultWarrantyMonths),
+                    key: ValueKey<String>(
+                      'default_warranty_${_defaultWarrantyMonths}_${l10n.language.code}',
+                    ),
                     initialValue: _defaultWarrantyMonths,
-                    decoration: const InputDecoration(
-                      labelText: 'Prazo padrão (1 a 24 meses)',
-                      prefixIcon: Icon(Icons.shield_outlined),
+                    decoration: InputDecoration(
+                      labelText: l10n.defaultWarrantyTermLabel,
+                      prefixIcon: const Icon(Icons.shield_outlined),
                     ),
                     items: List<DropdownMenuItem<int>>.generate(
                       WarrantyCalculator.maxMonths,
@@ -267,9 +359,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         final months = index + 1;
                         return DropdownMenuItem<int>(
                           value: months,
-                          child: Text(
-                            months == 1 ? '1 mês' : '$months meses',
-                          ),
+                          child: Text(l10n.monthOption(months)),
                         );
                       },
                     ),
@@ -286,9 +376,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     value: _defaultNoWarranty,
                     contentPadding: EdgeInsets.zero,
                     controlAffinity: ListTileControlAffinity.leading,
-                    title: const Text(
-                      "Marcar 'Sem garantia' por padrão",
-                      style: TextStyle(fontWeight: FontWeight.w600),
+                    title: Text(
+                      l10n.defaultNoWarrantyCheckbox,
+                      style: const TextStyle(fontWeight: FontWeight.w600),
                     ),
                     onChanged: (checked) {
                       setState(() => _defaultNoWarranty = checked ?? false);
@@ -305,28 +395,30 @@ class _SettingsScreenState extends State<SettingsScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Row(
+                  Row(
                     children: [
-                      Icon(
+                      const Icon(
                         Icons.badge_outlined,
                         color: AppColors.navyPrimary,
                         size: 20,
                       ),
-                      SizedBox(width: 8),
-                      Text(
-                        'Dados do Técnico (Opcional)',
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w800,
-                          color: AppColors.navyPrimary,
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          l10n.technicianDataTitle,
+                          style: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.navyPrimary,
+                          ),
                         ),
                       ),
                     ],
                   ),
                   const SizedBox(height: 6),
-                  const Text(
-                    'Exibidos como assinatura no resumo enviado pelo WhatsApp.',
-                    style: TextStyle(
+                  Text(
+                    l10n.technicianDataSubtitle,
+                    style: const TextStyle(
                       fontSize: 13,
                       color: AppColors.textSecondary,
                     ),
@@ -335,20 +427,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   TextField(
                     controller: _techNameController,
                     textCapitalization: TextCapitalization.words,
-                    decoration: const InputDecoration(
-                      labelText: 'Nome do Técnico / Empresa',
-                      hintText: 'Ex.: João Refrigeração',
-                      prefixIcon: Icon(Icons.person_outline),
+                    decoration: InputDecoration(
+                      labelText: l10n.technicianNameLabel,
+                      hintText: l10n.technicianNameHint,
+                      prefixIcon: const Icon(Icons.person_outline),
                     ),
                   ),
                   const SizedBox(height: 12),
                   TextField(
                     controller: _techPhoneController,
                     keyboardType: TextInputType.phone,
-                    decoration: const InputDecoration(
-                      labelText: 'Telefone / WhatsApp do Técnico',
-                      hintText: 'Ex.: (11) 98888-7777',
-                      prefixIcon: Icon(Icons.phone_outlined),
+                    decoration: InputDecoration(
+                      labelText: l10n.technicianPhoneLabel,
+                      hintText: l10n.technicianPhoneHint,
+                      prefixIcon: const Icon(Icons.phone_outlined),
                     ),
                   ),
                   const SizedBox(height: 16),
@@ -368,7 +460,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           )
                         : const Icon(Icons.check_rounded),
                     label: Text(
-                      _isSaving ? 'Salvando...' : 'Salvar Configurações',
+                      _isSaving ? l10n.savingLabel : l10n.saveSettingsButton,
                     ),
                   ),
                 ],
@@ -382,28 +474,30 @@ class _SettingsScreenState extends State<SettingsScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Row(
+                  Row(
                     children: [
-                      Icon(
+                      const Icon(
                         Icons.storage_rounded,
                         color: AppColors.navyPrimary,
                         size: 20,
                       ),
-                      SizedBox(width: 8),
-                      Text(
-                        'Backup Local (JSON)',
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w800,
-                          color: AppColors.navyPrimary,
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          l10n.backupTitle,
+                          style: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.navyPrimary,
+                          ),
                         ),
                       ),
                     ],
                   ),
                   const SizedBox(height: 6),
-                  const Text(
-                    'Exporte seus clientes, aparelhos, OS e configurações em arquivo .json simples para guardar no celular, Google Drive ou transferir de aparelho.',
-                    style: TextStyle(
+                  Text(
+                    l10n.backupSubtitle,
+                    style: const TextStyle(
                       fontSize: 13,
                       color: AppColors.textSecondary,
                       height: 1.35,
@@ -428,8 +522,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         : const Icon(Icons.upload_file_rounded),
                     label: Text(
                       _isExporting
-                          ? 'Gerando backup...'
-                          : 'Exportar Backup (.json)',
+                          ? l10n.exportingBackupLabel
+                          : l10n.exportBackupButton,
                     ),
                   ),
                   const SizedBox(height: 10),
@@ -447,8 +541,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         : const Icon(Icons.download_rounded),
                     label: Text(
                       _isImporting
-                          ? 'Lendo arquivo...'
-                          : 'Importar Backup (.json)',
+                          ? l10n.importingBackupLabel
+                          : l10n.importBackupButton,
                     ),
                   ),
                 ],
@@ -463,18 +557,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
               borderRadius: BorderRadius.circular(12),
               border: Border.all(color: AppColors.borderLight),
             ),
-            child: const Row(
+            child: Row(
               children: [
-                Icon(
+                const Icon(
                   Icons.offline_bolt_outlined,
                   color: AppColors.navyPrimary,
                   size: 20,
                 ),
-                SizedBox(width: 10),
+                const SizedBox(width: 10),
                 Expanded(
                   child: Text(
-                    'Peça & Garantia v1.0.0 • 100% Offline\nTodos os dados ficam armazenados exclusivamente no seu dispositivo.',
-                    style: TextStyle(
+                    l10n.appInfoFooter,
+                    style: const TextStyle(
                       fontSize: 12.5,
                       color: AppColors.textSecondary,
                       height: 1.35,

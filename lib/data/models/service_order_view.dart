@@ -1,25 +1,50 @@
 import 'appliance_model.dart';
 import 'client_model.dart';
+import 'expense_model.dart';
 import 'service_order_model.dart';
 
-/// Joined read model representing a complete Service Order with its Appliance
-/// and Client data for UI rendering and WhatsApp receipt generation.
+/// Joined read model representing a complete Service Order with its Appliance,
+/// Client and associated Expenses data for UI rendering and receipts.
 class ServiceOrderView {
   const ServiceOrderView({
     required this.order,
     required this.appliance,
     required this.client,
+    this.expenses = const <ExpenseModel>[],
   });
 
   final ServiceOrderModel order;
   final ApplianceModel appliance;
   final ClientModel client;
+  final List<ExpenseModel> expenses;
 
   int get orderId => order.id!;
   int get clientId => client.id!;
   int get applianceId => appliance.id!;
 
-  factory ServiceOrderView.fromJoinedMap(Map<String, Object?> row) {
+  int get totalExpensesCents =>
+      expenses.fold<int>(0, (sum, item) => sum + item.amountCents);
+
+  int get profitCents => order.amountCents - totalExpensesCents;
+
+  ServiceOrderView copyWith({
+    ServiceOrderModel? order,
+    ApplianceModel? appliance,
+    ClientModel? client,
+    List<ExpenseModel>? expenses,
+  }) {
+    return ServiceOrderView(
+      order: order ?? this.order,
+      appliance: appliance ?? this.appliance,
+      client: client ?? this.client,
+      expenses: expenses ?? this.expenses,
+    );
+  }
+
+  factory ServiceOrderView.fromJoinedMap(
+    Map<String, Object?> row, {
+    List<ExpenseModel> expenses = const <ExpenseModel>[],
+  }) {
     final client = ClientModel(
       id: (row['client_id'] as num).toInt(),
       name: (row['client_name'] as String?) ?? '',
@@ -53,6 +78,7 @@ class ServiceOrderView {
       order: order,
       appliance: appliance,
       client: client,
+      expenses: expenses,
     );
   }
 }

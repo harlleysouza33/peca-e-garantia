@@ -1,3 +1,4 @@
+import '../../core/l10n/app_localizations.dart';
 import '../../core/utils/warranty_calculator.dart';
 
 class AppSettings {
@@ -6,23 +7,29 @@ class AppSettings {
     this.defaultNoWarranty = false,
     this.technicianName = '',
     this.technicianPhone = '',
+    this.languageCode = 'pt',
   });
 
   static const String keyDefaultWarrantyMonths = 'default_warranty_months';
   static const String keyDefaultNoWarranty = 'default_no_warranty';
   static const String keyTechnicianName = 'technician_name';
   static const String keyTechnicianPhone = 'technician_phone';
+  static const String keyLanguageCode = 'language_code';
 
   final int defaultWarrantyMonths;
   final bool defaultNoWarranty;
   final String technicianName;
   final String technicianPhone;
+  final String languageCode;
+
+  AppLanguage get language => AppLanguage.fromCode(languageCode);
 
   AppSettings copyWith({
     int? defaultWarrantyMonths,
     bool? defaultNoWarranty,
     String? technicianName,
     String? technicianPhone,
+    String? languageCode,
   }) {
     return AppSettings(
       defaultWarrantyMonths: (defaultWarrantyMonths ?? this.defaultWarrantyMonths)
@@ -30,6 +37,7 @@ class AppSettings {
       defaultNoWarranty: defaultNoWarranty ?? this.defaultNoWarranty,
       technicianName: technicianName ?? this.technicianName,
       technicianPhone: technicianPhone ?? this.technicianPhone,
+      languageCode: AppLanguage.fromCode(languageCode ?? this.languageCode).code,
     );
   }
 
@@ -39,6 +47,7 @@ class AppSettings {
       keyDefaultNoWarranty: defaultNoWarranty,
       keyTechnicianName: technicianName,
       keyTechnicianPhone: technicianPhone,
+      keyLanguageCode: language.code,
     };
   }
 
@@ -57,6 +66,7 @@ class AppSettings {
       defaultNoWarranty: noWarranty,
       technicianName: (json[keyTechnicianName] as String?) ?? '',
       technicianPhone: (json[keyTechnicianPhone] as String?) ?? '',
+      languageCode: AppLanguage.fromCode(json[keyLanguageCode] as String?).code,
     );
   }
 }

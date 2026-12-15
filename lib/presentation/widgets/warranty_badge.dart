@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../core/l10n/app_localizations.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/warranty_calculator.dart';
 
@@ -19,18 +20,19 @@ class WarrantyBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final status = WarrantyCalculator.evaluateStatus(
       noWarranty: noWarranty,
       warrantyEndDate: warrantyEndDate,
       referenceDate: referenceDate,
     );
     final label = compact
-        ? WarrantyCalculator.compactStatusLabel(
+        ? l10n.warrantyCompactStatusLabel(
             noWarranty: noWarranty,
             warrantyEndDate: warrantyEndDate,
             referenceDate: referenceDate,
           )
-        : WarrantyCalculator.statusLabel(
+        : l10n.warrantyStatusLabel(
             noWarranty: noWarranty,
             warrantyEndDate: warrantyEndDate,
             referenceDate: referenceDate,

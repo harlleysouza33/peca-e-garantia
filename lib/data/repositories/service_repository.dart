@@ -1,12 +1,16 @@
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:sqflite/sqflite.dart';
 
+import '../../core/l10n/app_localizations.dart';
 import '../../core/utils/warranty_calculator.dart';
 import '../database/app_database.dart';
 import '../models/app_settings.dart';
 import '../models/appliance_model.dart';
 import '../models/client_model.dart';
+import '../models/expense_model.dart';
 import '../models/service_order_model.dart';
 import '../models/service_order_view.dart';
+import '../models/wallet_models.dart';
 
 class ServiceRepository {
   ServiceRepository({
@@ -42,6 +46,38 @@ class ServiceRepository {
     INNER JOIN clients c ON c.id = a.client_id
   ''';
 
+  Future<List<ServiceOrderView>> _attachExpenses(
+    Database db,
+    List<ServiceOrderView> views,
+  ) async {
+    if (views.isEmpty) return views;
+    final orderIds = views.map((v) => v.orderId).toList();
+    final placeholders = List<String>.filled(orderIds.length, '?').join(', ');
+    final expenseRows = await db.rawQuery(
+      'SELECT * FROM service_order_expenses '
+      'WHERE service_order_id IN ($placeholders) '
+      'ORDER BY id ASC',
+      orderIds,
+    );
+
+    final byOrderId = <int, List<ExpenseModel>>{};
+    for (final row in expenseRows) {
+      final expense = ExpenseModel.fromMap(row);
+      final orderId = expense.serviceOrderId;
+      if (orderId != null) {
+        byOrderId.putIfAbsent(orderId, () => <ExpenseModel>[]).add(expense);
+      }
+    }
+
+    return views
+        .map(
+          (view) => view.copyWith(
+            expenses: byOrderId[view.orderId] ?? const <ExpenseModel>[],
+          ),
+        )
+        .toList();
+  }
+
   /// Returns the most recent [limit] service orders ordered by
   /// `service_date DESC, id DESC`.
   Future<List<ServiceOrderView>> getRecentOrders({int limit = 10}) async {
@@ -50,11 +86,12 @@ class ServiceRepository {
       '$_joinedSelect ORDER BY so.service_date DESC, so.id DESC LIMIT ?',
       <Object?>[limit],
     );
-    return rows.map(ServiceOrderView.fromJoinedMap).toList();
+    final views = rows.map(ServiceOrderView.fromJoinedMap).toList();
+    return _attachExpenses(db, views);
   }
 
   /// Searches service orders in real time by client name, phone, address,
-  /// appliance type or appliance brand/model.
+  /// appliance type (including localized aliases) or appliance brand/model.
   /// If [query] is blank, returns the 10 most recent orders.
   Future<List<ServiceOrderView>> searchOrders(String query) async {
     final trimmed = query.trim();
@@ -73,15 +110,16 @@ class ServiceRepository {
 
     for (final token in tokens) {
       final likePattern = '%${token.toLowerCase()}%';
-      whereClauses.add('''
-        (
-          LOWER(COALESCE(c.name, '')) LIKE ? OR
-          LOWER(COALESCE(c.phone, '')) LIKE ? OR
-          LOWER(COALESCE(c.address, '')) LIKE ? OR
-          LOWER(COALESCE(a.type, '')) LIKE ? OR
-          LOWER(COALESCE(a.brand_model, '')) LIKE ?
-        )
-      ''');
+      final canonicalTypes =
+          AppLocalizations.matchingCanonicalApplianceTypes(token);
+
+      final orParts = <String>[
+        "LOWER(COALESCE(c.name, '')) LIKE ?",
+        "LOWER(COALESCE(c.phone, '')) LIKE ?",
+        "LOWER(COALESCE(c.address, '')) LIKE ?",
+        "LOWER(COALESCE(a.type, '')) LIKE ?",
+        "LOWER(COALESCE(a.brand_model, '')) LIKE ?",
+      ];
       args.addAll(<Object?>[
         likePattern,
         likePattern,
@@ -89,6 +127,13 @@ class ServiceRepository {
         likePattern,
         likePattern,
       ]);
+
+      for (final canonical in canonicalTypes) {
+        orParts.add("LOWER(COALESCE(a.type, '')) = ?");
+        args.add(canonical.toLowerCase());
+      }
+
+      whereClauses.add('(${orParts.join(' OR ')})');
     }
 
     final rows = await db.rawQuery(
@@ -96,7 +141,8 @@ class ServiceRepository {
       'ORDER BY so.service_date DESC, so.id DESC',
       args,
     );
-    return rows.map(ServiceOrderView.fromJoinedMap).toList();
+    final views = rows.map(ServiceOrderView.fromJoinedMap).toList();
+    return _attachExpenses(db, views);
   }
 
   /// Returns all service orders for a specific client.
@@ -106,7 +152,8 @@ class ServiceRepository {
       '$_joinedSelect WHERE c.id = ? ORDER BY so.service_date DESC, so.id DESC',
       <Object?>[clientId],
     );
-    return rows.map(ServiceOrderView.fromJoinedMap).toList();
+    final views = rows.map(ServiceOrderView.fromJoinedMap).toList();
+    return _attachExpenses(db, views);
   }
 
   /// Fetches a single service order by ID.
@@ -119,7 +166,51 @@ class ServiceRepository {
     if (rows.isEmpty) {
       return null;
     }
-    return ServiceOrderView.fromJoinedMap(rows.first);
+    final views = await _attachExpenses(
+      db,
+      <ServiceOrderView>[ServiceOrderView.fromJoinedMap(rows.first)],
+    );
+    return views.first;
+  }
+
+  /// Aggregates financial data per client within [startDate]..[endDate]
+  /// inclusive for the Wallet screen.
+  Future<WalletReport> getWalletReport({
+    required DateTime startDate,
+    required DateTime endDate,
+  }) async {
+    final db = await _appDatabase.database;
+    final startIso = WarrantyCalculator.formatIsoDate(startDate);
+    final endIso = WarrantyCalculator.formatIsoDate(endDate);
+
+    final rows = await db.rawQuery(
+      '''
+      SELECT
+        c.id AS client_id,
+        c.name AS client_name,
+        COUNT(so.id) AS order_count,
+        COALESCE(SUM(so.amount_cents), 0) AS charged_cents,
+        COALESCE(SUM(COALESCE(exp.total_expense_cents, 0)), 0) AS expenses_cents
+      FROM service_orders so
+      INNER JOIN appliances a ON a.id = so.appliance_id
+      INNER JOIN clients c ON c.id = a.client_id
+      LEFT JOIN (
+        SELECT service_order_id, SUM(amount_cents) AS total_expense_cents
+        FROM service_order_expenses
+        GROUP BY service_order_id
+      ) exp ON exp.service_order_id = so.id
+      WHERE so.service_date >= ? AND so.service_date <= ?
+      GROUP BY c.id, c.name
+      ORDER BY charged_cents DESC, c.name ASC
+      ''',
+      <Object?>[startIso, endIso],
+    );
+
+    return WalletReport(
+      startDate: WarrantyCalculator.dateOnly(startDate),
+      endDate: WarrantyCalculator.dateOnly(endDate),
+      rows: rows.map(ClientWalletRow.fromMap).toList(),
+    );
   }
 
   /// Suggests existing clients by name or phone for quick selection during
@@ -156,8 +247,8 @@ class ServiceRepository {
     return rows.map(ApplianceModel.fromMap).toList();
   }
 
-  /// Creates (or reuses/updates) Client + Appliance + Service Order in one
-  /// atomic transaction and returns the complete [ServiceOrderView].
+  /// Creates (or reuses/updates) Client + Appliance + Service Order + Expenses
+  /// in one atomic transaction and returns the complete [ServiceOrderView].
   Future<ServiceOrderView> createCompleteOrder({
     int? existingClientId,
     required String clientName,
@@ -173,6 +264,7 @@ class ServiceRepository {
     required int amountCents,
     required bool noWarranty,
     required int warrantyMonths,
+    List<ExpenseModel> expenses = const <ExpenseModel>[],
   }) async {
     final db = await _appDatabase.database;
     final nowIso = DateTime.now().toIso8601String();
@@ -252,7 +344,22 @@ class ServiceRepository {
         createdAt: nowIso,
       );
 
-      return txn.insert('service_orders', order.toMap(includeId: false));
+      final insertedOrderId =
+          await txn.insert('service_orders', order.toMap(includeId: false));
+
+      for (final expense in expenses) {
+        if (expense.description.trim().isEmpty && expense.amountCents <= 0) {
+          continue;
+        }
+        await txn.insert(
+          'service_order_expenses',
+          expense
+              .copyWith(serviceOrderId: insertedOrderId)
+              .toMap(includeId: false),
+        );
+      }
+
+      return insertedOrderId;
     });
 
     final created = await getOrderById(orderId);
@@ -262,7 +369,106 @@ class ServiceRepository {
     return created;
   }
 
-  /// Deletes a single service order by ID.
+  /// Updates Client, Appliance, Service Order and Expenses atomically in a
+  /// single transaction and returns the refreshed [ServiceOrderView].
+  Future<ServiceOrderView> updateCompleteOrder({
+    required int orderId,
+    required int clientId,
+    required int applianceId,
+    required String clientName,
+    String? clientPhone,
+    String? clientAddress,
+    required String applianceType,
+    String? applianceBrandModel,
+    String? applianceNotes,
+    required DateTime serviceDate,
+    required String defectDescription,
+    required String partsReplaced,
+    required int amountCents,
+    required bool noWarranty,
+    required int warrantyMonths,
+    List<ExpenseModel> expenses = const <ExpenseModel>[],
+  }) async {
+    final db = await _appDatabase.database;
+    final serviceDateIso = WarrantyCalculator.formatIsoDate(serviceDate);
+    final effectiveMonths = noWarranty
+        ? 0
+        : warrantyMonths.clamp(
+            WarrantyCalculator.minMonths,
+            WarrantyCalculator.maxMonths,
+          );
+    final warrantyEndDate = WarrantyCalculator.calculateEndDate(
+      serviceDate,
+      warrantyMonths: effectiveMonths,
+      noWarranty: noWarranty,
+    );
+    final warrantyEndIso = warrantyEndDate != null
+        ? WarrantyCalculator.formatIsoDate(warrantyEndDate)
+        : null;
+
+    await db.transaction((txn) async {
+      await txn.update(
+        'clients',
+        <String, Object?>{
+          'name': clientName.trim(),
+          'phone': _emptyToNull(clientPhone),
+          'address': _emptyToNull(clientAddress),
+        },
+        where: 'id = ?',
+        whereArgs: <Object?>[clientId],
+      );
+
+      await txn.update(
+        'appliances',
+        <String, Object?>{
+          'type': applianceType.trim(),
+          'brand_model': _emptyToNull(applianceBrandModel),
+          'notes': _emptyToNull(applianceNotes),
+        },
+        where: 'id = ? AND client_id = ?',
+        whereArgs: <Object?>[applianceId, clientId],
+      );
+
+      await txn.update(
+        'service_orders',
+        <String, Object?>{
+          'service_date': serviceDateIso,
+          'defect_description': defectDescription.trim(),
+          'parts_replaced': partsReplaced.trim(),
+          'amount_cents': amountCents,
+          'no_warranty': noWarranty ? 1 : 0,
+          'warranty_months': effectiveMonths,
+          'warranty_end_date': warrantyEndIso,
+        },
+        where: 'id = ?',
+        whereArgs: <Object?>[orderId],
+      );
+
+      await txn.delete(
+        'service_order_expenses',
+        where: 'service_order_id = ?',
+        whereArgs: <Object?>[orderId],
+      );
+
+      for (final expense in expenses) {
+        if (expense.description.trim().isEmpty && expense.amountCents <= 0) {
+          continue;
+        }
+        await txn.insert(
+          'service_order_expenses',
+          expense.copyWith(serviceOrderId: orderId).toMap(includeId: false),
+        );
+      }
+    });
+
+    final updated = await getOrderById(orderId);
+    if (updated == null) {
+      throw StateError('Falha ao recuperar a ordem de serviço atualizada.');
+    }
+    return updated;
+  }
+
+  /// Deletes a single service order by ID (cascade removes expenses).
   Future<void> deleteOrder(int orderId) async {
     final db = await _appDatabase.database;
     await db.delete(
@@ -281,6 +487,7 @@ class ServiceRepository {
         prefs.getBool(AppSettings.keyDefaultNoWarranty) ?? false;
     final techName = prefs.getString(AppSettings.keyTechnicianName) ?? '';
     final techPhone = prefs.getString(AppSettings.keyTechnicianPhone) ?? '';
+    final langCode = prefs.getString(AppSettings.keyLanguageCode) ?? 'pt';
 
     return AppSettings(
       defaultWarrantyMonths: months.clamp(
@@ -290,6 +497,7 @@ class ServiceRepository {
       defaultNoWarranty: noWarranty,
       technicianName: techName,
       technicianPhone: techPhone,
+      languageCode: AppLanguage.fromCode(langCode).code,
     );
   }
 
@@ -315,6 +523,10 @@ class ServiceRepository {
       AppSettings.keyTechnicianPhone,
       settings.technicianPhone.trim(),
     );
+    await prefs.setString(
+      AppSettings.keyLanguageCode,
+      settings.language.code,
+    );
   }
 
   /// Reads all raw tables for JSON backup export.
@@ -322,16 +534,20 @@ class ServiceRepository {
     List<ClientModel> clients,
     List<ApplianceModel> appliances,
     List<ServiceOrderModel> serviceOrders,
+    List<ExpenseModel> expenses,
   })> getAllRawData() async {
     final db = await _appDatabase.database;
     final clientRows = await db.query('clients', orderBy: 'id ASC');
     final applianceRows = await db.query('appliances', orderBy: 'id ASC');
     final orderRows = await db.query('service_orders', orderBy: 'id ASC');
+    final expenseRows =
+        await db.query('service_order_expenses', orderBy: 'id ASC');
 
     return (
       clients: clientRows.map(ClientModel.fromMap).toList(),
       appliances: applianceRows.map(ApplianceModel.fromMap).toList(),
       serviceOrders: orderRows.map(ServiceOrderModel.fromMap).toList(),
+      expenses: expenseRows.map(ExpenseModel.fromMap).toList(),
     );
   }
 
@@ -341,11 +557,13 @@ class ServiceRepository {
     required List<ClientModel> clients,
     required List<ApplianceModel> appliances,
     required List<ServiceOrderModel> serviceOrders,
+    List<ExpenseModel> expenses = const <ExpenseModel>[],
     required AppSettings settings,
   }) async {
     final db = await _appDatabase.database;
 
     await db.transaction((txn) async {
+      await txn.delete('service_order_expenses');
       await txn.delete('service_orders');
       await txn.delete('appliances');
       await txn.delete('clients');
@@ -358,6 +576,12 @@ class ServiceRepository {
       }
       for (final order in serviceOrders) {
         await txn.insert('service_orders', order.toMap(includeId: true));
+      }
+      for (final expense in expenses) {
+        await txn.insert(
+          'service_order_expenses',
+          expense.toMap(includeId: expense.id != null),
+        );
       }
     });
 

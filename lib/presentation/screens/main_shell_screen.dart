@@ -2,11 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/l10n/app_localizations.dart';
 import '../providers/app_state_provider.dart';
 import 'client_history_screen.dart';
 import 'home_search_screen.dart';
 import 'new_order_screen.dart';
 import 'settings_screen.dart';
+import 'wallet_screen.dart';
 
 class MainShellScreen extends StatelessWidget {
   const MainShellScreen({super.key});
@@ -17,20 +19,21 @@ class MainShellScreen extends StatelessWidget {
       return;
     }
 
+    final l10n = context.l10n;
     final shouldExit = await showDialog<bool>(
       context: context,
       builder: (dialogContext) {
         return AlertDialog(
-          title: const Text('Sair do aplicativo?'),
-          content: const Text('Deseja sair do Peça & Garantia?'),
+          title: Text(l10n.exitDialogTitle),
+          content: Text(l10n.exitDialogMessage),
           actions: [
             TextButton(
               onPressed: () => Navigator.of(dialogContext).pop(false),
-              child: const Text('Cancelar'),
+              child: Text(l10n.cancel),
             ),
             FilledButton(
               onPressed: () => Navigator.of(dialogContext).pop(true),
-              child: const Text('Sair'),
+              child: Text(l10n.exit),
             ),
           ],
         );
@@ -44,6 +47,7 @@ class MainShellScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final currentIndex = context.select<AppStateProvider, int>(
       (state) => state.currentTabIndex,
     );
@@ -61,6 +65,7 @@ class MainShellScreen extends StatelessWidget {
             HomeSearchScreen(),
             NewOrderScreen(),
             ClientHistoryScreen(),
+            WalletScreen(),
             SettingsScreen(),
           ],
         ),
@@ -69,26 +74,31 @@ class MainShellScreen extends StatelessWidget {
           onDestinationSelected: (index) {
             context.read<AppStateProvider>().setTabIndex(index);
           },
-          destinations: const <NavigationDestination>[
+          destinations: <NavigationDestination>[
             NavigationDestination(
-              icon: Icon(Icons.search_outlined),
-              selectedIcon: Icon(Icons.search_rounded),
-              label: 'Buscar',
+              icon: const Icon(Icons.search_outlined),
+              selectedIcon: const Icon(Icons.search_rounded),
+              label: l10n.tabSearch,
             ),
             NavigationDestination(
-              icon: Icon(Icons.add_circle_outline),
-              selectedIcon: Icon(Icons.add_circle_rounded),
-              label: 'Nova OS',
+              icon: const Icon(Icons.add_circle_outline),
+              selectedIcon: const Icon(Icons.add_circle_rounded),
+              label: l10n.tabNewOrder,
             ),
             NavigationDestination(
-              icon: Icon(Icons.history_outlined),
-              selectedIcon: Icon(Icons.history_rounded),
-              label: 'Histórico',
+              icon: const Icon(Icons.history_outlined),
+              selectedIcon: const Icon(Icons.history_rounded),
+              label: l10n.tabHistory,
             ),
             NavigationDestination(
-              icon: Icon(Icons.settings_outlined),
-              selectedIcon: Icon(Icons.settings_rounded),
-              label: 'Config',
+              icon: const Icon(Icons.account_balance_wallet_outlined),
+              selectedIcon: const Icon(Icons.account_balance_wallet_rounded),
+              label: l10n.tabWallet,
+            ),
+            NavigationDestination(
+              icon: const Icon(Icons.settings_outlined),
+              selectedIcon: const Icon(Icons.settings_rounded),
+              label: l10n.tabSettings,
             ),
           ],
         ),

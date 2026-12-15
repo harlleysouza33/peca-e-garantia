@@ -3,6 +3,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:provider/provider.dart';
 
+import 'core/l10n/app_localizations.dart';
 import 'core/theme/app_theme.dart';
 import 'data/database/app_database.dart';
 import 'data/repositories/service_repository.dart';
@@ -12,7 +13,11 @@ import 'presentation/screens/splash_screen.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await initializeDateFormatting('pt_BR');
+  await Future.wait<void>(<Future<void>>[
+    initializeDateFormatting('pt_BR'),
+    initializeDateFormatting('es_ES'),
+    initializeDateFormatting('en_US'),
+  ]);
 
   final appDatabase = AppDatabase();
   final repository = ServiceRepository(appDatabase: appDatabase);
@@ -45,20 +50,25 @@ class PecaGarantiaApp extends StatelessWidget {
         repository: repository,
         backupService: backupService,
       ),
-      child: MaterialApp(
-        title: 'Peça & Garantia',
-        debugShowCheckedModeBanner: false,
-        theme: AppTheme.lightTheme,
-        locale: const Locale('pt', 'BR'),
-        supportedLocales: const <Locale>[
-          Locale('pt', 'BR'),
-        ],
-        localizationsDelegates: const <LocalizationsDelegate<dynamic>>[
-          GlobalMaterialLocalizations.delegate,
-          GlobalWidgetsLocalizations.delegate,
-          GlobalCupertinoLocalizations.delegate,
-        ],
-        home: SplashScreen(minimumDuration: splashMinimumDuration),
+      child: Selector<AppStateProvider, Locale>(
+        selector: (_, state) => state.locale,
+        builder: (context, locale, _) {
+          return MaterialApp(
+            title: 'Peça & Garantia',
+            debugShowCheckedModeBanner: false,
+            theme: AppTheme.lightTheme,
+            locale: locale,
+            supportedLocales: AppLanguage.values
+                .map((lang) => lang.locale)
+                .toList(),
+            localizationsDelegates: const <LocalizationsDelegate<dynamic>>[
+              GlobalMaterialLocalizations.delegate,
+              GlobalWidgetsLocalizations.delegate,
+              GlobalCupertinoLocalizations.delegate,
+            ],
+            home: SplashScreen(minimumDuration: splashMinimumDuration),
+          );
+        },
       ),
     );
   }

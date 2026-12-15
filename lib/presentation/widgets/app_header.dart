@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../core/l10n/app_localizations.dart';
+
 /// Standardized AppBar displaying `[Ícone] Peça & Garantia` across all main
 /// screens as required by the SDD.
 class PecaGarantiaAppBar extends StatelessWidget implements PreferredSizeWidget {
@@ -17,6 +19,8 @@ class PecaGarantiaAppBar extends StatelessWidget implements PreferredSizeWidget 
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
+
     return AppBar(
       titleSpacing: 16,
       title: Row(
@@ -28,7 +32,7 @@ class PecaGarantiaAppBar extends StatelessWidget implements PreferredSizeWidget 
               height: 30,
               width: 30,
               fit: BoxFit.cover,
-              semanticLabel: 'Ícone Peça & Garantia',
+              semanticLabel: l10n.appIconSemantic,
             ),
           ),
           const SizedBox(width: 10),
@@ -37,8 +41,8 @@ class PecaGarantiaAppBar extends StatelessWidget implements PreferredSizeWidget 
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
-                const Text(
-                  'Peça & Garantia',
+                Text(
+                  l10n.appTitle,
                   overflow: TextOverflow.ellipsis,
                 ),
                 if (subtitle != null && subtitle!.isNotEmpty)

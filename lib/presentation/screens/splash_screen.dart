@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/l10n/app_localizations.dart';
 import '../../core/theme/app_theme.dart';
 import '../providers/app_state_provider.dart';
 import 'main_shell_screen.dart';
@@ -44,6 +45,8 @@ class _SplashScreenState extends State<SplashScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
+
     return Scaffold(
       backgroundColor: AppColors.navyPrimary,
       body: SafeArea(
@@ -71,15 +74,15 @@ class _SplashScreenState extends State<SplashScreen> {
                     child: Image.asset(
                       'assets/images/app_icon.png',
                       fit: BoxFit.cover,
-                      semanticLabel: 'Logo Peça & Garantia',
+                      semanticLabel: l10n.appLogoSemantic,
                     ),
                   ),
                 ),
                 const SizedBox(height: 24),
-                const Text(
-                  'Peça & Garantia',
+                Text(
+                  l10n.appTitle,
                   textAlign: TextAlign.center,
-                  style: TextStyle(
+                  style: const TextStyle(
                     color: Colors.white,
                     fontSize: 28,
                     fontWeight: FontWeight.w800,
@@ -88,7 +91,7 @@ class _SplashScreenState extends State<SplashScreen> {
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  'OS, Peças e Garantia Offline',
+                  l10n.splashSubtitle,
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     color: Colors.white.withValues(alpha: 0.8),

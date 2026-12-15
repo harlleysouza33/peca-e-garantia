@@ -1,13 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/l10n/app_localizations.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/currency_formatter.dart';
 import '../../core/utils/warranty_calculator.dart';
 import '../../data/models/appliance_model.dart';
 import '../../data/models/client_model.dart';
+import '../../data/models/expense_model.dart';
 import '../providers/app_state_provider.dart';
 import '../widgets/app_header.dart';
+import '../widgets/order_financial_widgets.dart';
 
 class NewOrderScreen extends StatefulWidget {
   const NewOrderScreen({super.key});
@@ -17,17 +20,6 @@ class NewOrderScreen extends StatefulWidget {
 }
 
 class _NewOrderScreenState extends State<NewOrderScreen> {
-  static const List<String> _applianceTypes = <String>[
-    'Geladeira',
-    'Fogão',
-    'Micro-ondas',
-    'Máquina de Lavar',
-    'Refrigeração',
-    'Purificador',
-    'Ar-condicionado',
-    'Outro',
-  ];
-
   final GlobalKey<FormState> _formKey = GlobalKey<FormState>();
 
   final TextEditingController _clientNameController = TextEditingController();
@@ -48,10 +40,11 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
   List<ClientModel> _clientSuggestions = const <ClientModel>[];
   List<ApplianceModel> _clientAppliances = const <ApplianceModel>[];
 
-  String _selectedApplianceType = _applianceTypes.first;
+  String _selectedApplianceType = AppLocalizations.canonicalApplianceTypes.first;
   DateTime _serviceDate = WarrantyCalculator.dateOnly(DateTime.now());
   int _warrantyMonths = 3;
   bool _noWarranty = false;
+  List<ExpenseModel> _expenses = <ExpenseModel>[];
 
   bool _isSaving = false;
   int _appliedPrefillNonce = -1;
@@ -90,7 +83,7 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
     if (prefill.appliance != null) {
       _fillApplianceFields(prefill.appliance!);
     } else {
-      _selectedApplianceType = _applianceTypes.first;
+      _selectedApplianceType = AppLocalizations.canonicalApplianceTypes.first;
       _customTypeController.clear();
       _brandModelController.clear();
       _applianceNotesController.clear();
@@ -102,6 +95,7 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
     _amountController.clear();
     _warrantyMonths = settings.defaultWarrantyMonths;
     _noWarranty = settings.defaultNoWarranty;
+    _expenses = <ExpenseModel>[];
 
     if (prefill.client?.id != null) {
       _loadClientAppliances(prefill.client!.id!);
@@ -109,7 +103,8 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
   }
 
   void _fillApplianceFields(ApplianceModel appliance) {
-    if (_applianceTypes.contains(appliance.type)) {
+    if (AppLocalizations.canonicalApplianceTypes.contains(appliance.type) &&
+        appliance.type != 'Outro') {
       _selectedApplianceType = appliance.type;
       _customTypeController.clear();
     } else {
@@ -168,13 +163,14 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
   }
 
   Future<void> _pickServiceDate() async {
+    final l10n = context.l10n;
     final picked = await showDatePicker(
       context: context,
       initialDate: _serviceDate,
       firstDate: DateTime(2000),
       lastDate: DateTime(2100),
-      locale: const Locale('pt', 'BR'),
-      helpText: 'Data do Atendimento',
+      locale: l10n.language.locale,
+      helpText: l10n.serviceDatePickerHelp,
     );
     if (picked != null) {
       setState(() {
@@ -188,6 +184,7 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
       return;
     }
 
+    final l10n = context.l10n;
     final resolvedType = _selectedApplianceType == 'Outro'
         ? _customTypeController.text.trim()
         : _selectedApplianceType;
@@ -209,19 +206,20 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
             amountCents: CurrencyFormatter.parseToCents(_amountController.text),
             noWarranty: _noWarranty,
             warrantyMonths: _warrantyMonths,
+            expenses: _expenses,
           );
 
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Atendimento salvo com sucesso!'),
+        SnackBar(
+          content: Text(l10n.orderSavedSuccess),
         ),
       );
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Erro ao salvar atendimento: $e'),
+          content: Text(l10n.errorSavingOrder(e)),
         ),
       );
     } finally {
@@ -247,26 +245,26 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final calculatedWarrantyEnd = WarrantyCalculator.calculateEndDate(
       _serviceDate,
       warrantyMonths: _warrantyMonths,
       noWarranty: _noWarranty,
     );
 
-    final warrantyPreviewText = calculatedWarrantyEnd == null
-        ? 'Fim da garantia: Não se aplica'
-        : 'Fim da garantia: ${WarrantyCalculator.formatBrDate(calculatedWarrantyEnd)}';
+    final warrantyPreviewText =
+        l10n.warrantyEndPreview(calculatedWarrantyEnd);
 
     return Scaffold(
       appBar: PecaGarantiaAppBar(
-        subtitle: 'Novo Cadastro / OS',
+        subtitle: l10n.newOrderAppBarSubtitle,
         actions: [
           IconButton(
             onPressed: () {
               context.read<AppStateProvider>().startNewOrder();
             },
             icon: const Icon(Icons.refresh_rounded),
-            tooltip: 'Limpar formulário',
+            tooltip: l10n.clearFormTooltip,
           ),
         ],
       ),
@@ -277,7 +275,7 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
           children: [
             _SectionCard(
               icon: Icons.person_outline_rounded,
-              title: '1. Cliente',
+              title: l10n.sectionClient,
               children: [
                 if (_selectedClientId != null) ...[
                   Container(
@@ -300,10 +298,10 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
                           color: AppColors.navyPrimary,
                         ),
                         const SizedBox(width: 8),
-                        const Expanded(
+                        Expanded(
                           child: Text(
-                            'Cliente existente vinculado ao histórico.',
-                            style: TextStyle(
+                            l10n.existingClientLinkedBanner,
+                            style: const TextStyle(
                               fontSize: 12.5,
                               fontWeight: FontWeight.w600,
                               color: AppColors.navyPrimary,
@@ -316,7 +314,7 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
                             visualDensity: VisualDensity.compact,
                             padding: const EdgeInsets.symmetric(horizontal: 8),
                           ),
-                          child: const Text('Novo cliente'),
+                          child: Text(l10n.newClientAction),
                         ),
                       ],
                     ),
@@ -326,15 +324,15 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
                 TextFormField(
                   controller: _clientNameController,
                   textCapitalization: TextCapitalization.words,
-                  decoration: const InputDecoration(
-                    labelText: 'Nome do Cliente *',
-                    hintText: 'Ex.: Maria Silva',
-                    prefixIcon: Icon(Icons.person_outline),
+                  decoration: InputDecoration(
+                    labelText: l10n.clientNameLabel,
+                    hintText: l10n.clientNameHint,
+                    prefixIcon: const Icon(Icons.person_outline),
                   ),
                   onChanged: _onClientQueryChanged,
                   validator: (value) {
                     if (value == null || value.trim().isEmpty) {
-                      return 'Informe o nome do cliente';
+                      return l10n.clientNameRequired;
                     }
                     return null;
                   },
@@ -343,10 +341,10 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
                 TextFormField(
                   controller: _clientPhoneController,
                   keyboardType: TextInputType.phone,
-                  decoration: const InputDecoration(
-                    labelText: 'Telefone / WhatsApp',
-                    hintText: 'Ex.: (11) 99999-0000',
-                    prefixIcon: Icon(Icons.phone_outlined),
+                  decoration: InputDecoration(
+                    labelText: l10n.clientPhoneLabel,
+                    hintText: l10n.clientPhoneHint,
+                    prefixIcon: const Icon(Icons.phone_outlined),
                   ),
                   onChanged: _onClientQueryChanged,
                 ),
@@ -361,11 +359,11 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Padding(
-                          padding: EdgeInsets.fromLTRB(12, 8, 12, 4),
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
                           child: Text(
-                            'Clientes já cadastrados (toque para preencher):',
-                            style: TextStyle(
+                            l10n.existingClientsSuggestionHeader,
+                            style: const TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w700,
                               color: AppColors.textSecondary,
@@ -388,7 +386,8 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
                             ),
                             title: Text(
                               client.name,
-                              style: const TextStyle(fontWeight: FontWeight.w600),
+                              style:
+                                  const TextStyle(fontWeight: FontWeight.w600),
                             ),
                             subtitle: subtitleParts.isNotEmpty
                                 ? Text(
@@ -408,10 +407,10 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
                 TextFormField(
                   controller: _clientAddressController,
                   textCapitalization: TextCapitalization.sentences,
-                  decoration: const InputDecoration(
-                    labelText: 'Endereço',
-                    hintText: 'Rua, número, bairro',
-                    prefixIcon: Icon(Icons.location_on_outlined),
+                  decoration: InputDecoration(
+                    labelText: l10n.addressLabel,
+                    hintText: l10n.addressHint,
+                    prefixIcon: const Icon(Icons.location_on_outlined),
                   ),
                 ),
               ],
@@ -419,12 +418,12 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
             const SizedBox(height: 16),
             _SectionCard(
               icon: Icons.kitchen_outlined,
-              title: '2. Aparelho',
+              title: l10n.sectionAppliance,
               children: [
                 if (_clientAppliances.isNotEmpty) ...[
-                  const Text(
-                    'Aparelhos deste cliente (opcional):',
-                    style: TextStyle(
+                  Text(
+                    l10n.clientAppliancesOptional,
+                    style: const TextStyle(
                       fontSize: 12.5,
                       fontWeight: FontWeight.w600,
                       color: AppColors.textSecondary,
@@ -436,12 +435,13 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
                     runSpacing: 6,
                     children: [
                       ChoiceChip(
-                        label: const Text('Novo aparelho'),
+                        label: Text(l10n.newApplianceChip),
                         selected: _selectedApplianceId == null,
                         onSelected: (_) {
                           setState(() {
                             _selectedApplianceId = null;
-                            _selectedApplianceType = _applianceTypes.first;
+                            _selectedApplianceType =
+                                AppLocalizations.canonicalApplianceTypes.first;
                             _customTypeController.clear();
                             _brandModelController.clear();
                             _applianceNotesController.clear();
@@ -450,7 +450,12 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
                       ),
                       ..._clientAppliances.map((appliance) {
                         return ChoiceChip(
-                          label: Text(appliance.displayName),
+                          label: Text(
+                            l10n.formatApplianceDisplay(
+                              appliance.type,
+                              appliance.brandModel,
+                            ),
+                          ),
                           selected: _selectedApplianceId == appliance.id,
                           onSelected: (_) {
                             setState(() {
@@ -465,17 +470,19 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
                   const SizedBox(height: 12),
                 ],
                 DropdownButtonFormField<String>(
-                  key: ValueKey<String>('appliance_type_$_selectedApplianceType'),
-                  initialValue: _selectedApplianceType,
-                  decoration: const InputDecoration(
-                    labelText: 'Tipo do Aparelho *',
-                    prefixIcon: Icon(Icons.devices_other_outlined),
+                  key: ValueKey<String>(
+                    'appliance_type_${_selectedApplianceType}_${l10n.language.code}',
                   ),
-                  items: _applianceTypes
+                  initialValue: _selectedApplianceType,
+                  decoration: InputDecoration(
+                    labelText: l10n.applianceTypeLabel,
+                    prefixIcon: const Icon(Icons.devices_other_outlined),
+                  ),
+                  items: AppLocalizations.canonicalApplianceTypes
                       .map(
                         (type) => DropdownMenuItem<String>(
                           value: type,
-                          child: Text(type),
+                          child: Text(l10n.translateApplianceType(type)),
                         ),
                       )
                       .toList(),
@@ -490,14 +497,14 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
                   TextFormField(
                     controller: _customTypeController,
                     textCapitalization: TextCapitalization.sentences,
-                    decoration: const InputDecoration(
-                      labelText: 'Especifique o Aparelho *',
-                      hintText: 'Ex.: Lava-louças, Freezer horizontal',
+                    decoration: InputDecoration(
+                      labelText: l10n.specifyApplianceLabel,
+                      hintText: l10n.specifyApplianceHint,
                     ),
                     validator: (value) {
                       if (_selectedApplianceType == 'Outro' &&
                           (value == null || value.trim().isEmpty)) {
-                        return 'Informe o tipo do aparelho';
+                        return l10n.applianceTypeRequired;
                       }
                       return null;
                     },
@@ -507,10 +514,10 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
                 TextFormField(
                   controller: _brandModelController,
                   textCapitalization: TextCapitalization.words,
-                  decoration: const InputDecoration(
-                    labelText: 'Marca / Modelo',
-                    hintText: 'Ex.: Brastemp BRM44',
-                    prefixIcon: Icon(Icons.label_outline),
+                  decoration: InputDecoration(
+                    labelText: l10n.brandModelLabel,
+                    hintText: l10n.brandModelHint,
+                    prefixIcon: const Icon(Icons.label_outline),
                   ),
                 ),
                 const SizedBox(height: 12),
@@ -518,10 +525,10 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
                   onTap: _pickServiceDate,
                   borderRadius: BorderRadius.circular(12),
                   child: InputDecorator(
-                    decoration: const InputDecoration(
-                      labelText: 'Data do Atendimento *',
-                      prefixIcon: Icon(Icons.calendar_today_outlined),
-                      suffixIcon: Icon(Icons.edit_calendar_outlined),
+                    decoration: InputDecoration(
+                      labelText: l10n.serviceDateLabel,
+                      prefixIcon: const Icon(Icons.calendar_today_outlined),
+                      suffixIcon: const Icon(Icons.edit_calendar_outlined),
                     ),
                     child: Text(
                       WarrantyCalculator.formatBrDate(_serviceDate),
@@ -537,10 +544,10 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
                 TextFormField(
                   controller: _applianceNotesController,
                   textCapitalization: TextCapitalization.sentences,
-                  decoration: const InputDecoration(
-                    labelText: 'Observação do Aparelho',
-                    hintText: 'Ex.: 127V, inox, detalhe na porta',
-                    prefixIcon: Icon(Icons.notes_outlined),
+                  decoration: InputDecoration(
+                    labelText: l10n.applianceNotesLabel,
+                    hintText: l10n.applianceNotesHint,
+                    prefixIcon: const Icon(Icons.notes_outlined),
                   ),
                 ),
               ],
@@ -548,22 +555,21 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
             const SizedBox(height: 16),
             _SectionCard(
               icon: Icons.build_outlined,
-              title: '3. Serviço & Peças',
+              title: l10n.sectionServiceParts,
               children: [
                 TextFormField(
                   controller: _defectController,
                   minLines: 3,
                   maxLines: 5,
                   textCapitalization: TextCapitalization.sentences,
-                  decoration: const InputDecoration(
-                    labelText: 'Defeito Relatado / Constatado *',
-                    hintText:
-                        'Descreva detalhadamente o defeito relatado pelo cliente e o diagnóstico técnico...',
+                  decoration: InputDecoration(
+                    labelText: l10n.defectLabel,
+                    hintText: l10n.defectHint,
                     alignLabelWithHint: true,
                   ),
                   validator: (value) {
                     if (value == null || value.trim().isEmpty) {
-                      return 'Descreva o defeito relatado ou constatado';
+                      return l10n.defectRequired;
                     }
                     return null;
                   },
@@ -574,48 +580,62 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
                   minLines: 3,
                   maxLines: 5,
                   textCapitalization: TextCapitalization.sentences,
-                  decoration: const InputDecoration(
-                    labelText: 'Peças Trocadas',
-                    hintText:
-                        'Liste peças substituídas, códigos, carga de gás ou serviços executados...',
+                  decoration: InputDecoration(
+                    labelText: l10n.partsLabel,
+                    hintText: l10n.partsHint,
                     alignLabelWithHint: true,
                   ),
                 ),
               ],
             ),
             const SizedBox(height: 16),
+            OrderExpensesCard(
+              expenses: _expenses,
+              onAddExpense: (expense) {
+                setState(() {
+                  _expenses = <ExpenseModel>[..._expenses, expense];
+                });
+              },
+              onRemoveExpense: (index) {
+                setState(() {
+                  _expenses = List<ExpenseModel>.of(_expenses)..removeAt(index);
+                });
+              },
+            ),
+            const SizedBox(height: 16),
             _SectionCard(
               icon: Icons.verified_user_outlined,
-              title: '4. Valor & Garantia',
+              title: l10n.sectionValueWarranty,
               children: [
                 TextFormField(
                   controller: _amountController,
+                  onChanged: (_) => setState(() {}),
                   keyboardType:
                       const TextInputType.numberWithOptions(decimal: true),
-                  decoration: const InputDecoration(
-                    labelText: 'Valor (R\$)',
+                  decoration: InputDecoration(
+                    labelText: l10n.amountLabel,
                     hintText: '0,00',
                     prefixText: 'R\$ ',
-                    prefixIcon: Icon(Icons.payments_outlined),
+                    prefixIcon: const Icon(Icons.payments_outlined),
                   ),
                 ),
                 const SizedBox(height: 14),
                 DropdownButtonFormField<int>(
-                  key: ValueKey<int>(_warrantyMonths),
+                  key: ValueKey<String>(
+                    'warranty_${_warrantyMonths}_${l10n.language.code}',
+                  ),
                   initialValue: _warrantyMonths,
-                  decoration: const InputDecoration(
-                    labelText: 'Prazo de Garantia',
-                    prefixIcon: Icon(Icons.shield_outlined),
+                  decoration: InputDecoration(
+                    labelText: l10n.warrantyTermLabel,
+                    prefixIcon: const Icon(Icons.shield_outlined),
                   ),
                   items: List<DropdownMenuItem<int>>.generate(
                     WarrantyCalculator.maxMonths,
                     (index) {
                       final months = index + 1;
-                      final label =
-                          months == 1 ? '1 mês' : '$months meses';
                       return DropdownMenuItem<int>(
                         value: months,
-                        child: Text(label),
+                        child: Text(l10n.monthOption(months)),
                       );
                     },
                   ),
@@ -632,9 +652,9 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
                   value: _noWarranty,
                   contentPadding: EdgeInsets.zero,
                   controlAffinity: ListTileControlAffinity.leading,
-                  title: const Text(
-                    'Sem garantia',
-                    style: TextStyle(fontWeight: FontWeight.w600),
+                  title: Text(
+                    l10n.noWarrantyLabel,
+                    style: const TextStyle(fontWeight: FontWeight.w600),
                   ),
                   onChanged: (checked) {
                     setState(() => _noWarranty = checked ?? false);
@@ -686,6 +706,15 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
                 ),
               ],
             ),
+            const SizedBox(height: 16),
+            OrderProfitCard(
+              serviceAmountCents:
+                  CurrencyFormatter.parseToCents(_amountController.text),
+              totalExpensesCents: _expenses.fold<int>(
+                0,
+                (sum, item) => sum + item.amountCents,
+              ),
+            ),
             const SizedBox(height: 20),
             FilledButton.icon(
               onPressed: _isSaving ? null : _submit,
@@ -704,9 +733,7 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
                     )
                   : const Icon(Icons.save_rounded),
               label: Text(
-                _isSaving
-                    ? 'Salvando...'
-                    : 'Salvar Atendimento e Abrir Histórico',
+                _isSaving ? l10n.savingLabel : l10n.saveAndOpenHistoryButton,
                 style: const TextStyle(fontSize: 15.5),
               ),
             ),
@@ -740,12 +767,14 @@ class _SectionCard extends StatelessWidget {
               children: [
                 Icon(icon, color: AppColors.navyPrimary, size: 20),
                 const SizedBox(width: 8),
-                Text(
-                  title,
-                  style: const TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w800,
-                    color: AppColors.navyPrimary,
+                Expanded(
+                  child: Text(
+                    title,
+                    style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.navyPrimary,
+                    ),
                   ),
                 ),
               ],

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/l10n/app_localizations.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/currency_formatter.dart';
 import '../../core/utils/warranty_calculator.dart';
@@ -36,6 +37,7 @@ class _HomeSearchScreenState extends State<HomeSearchScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final appState = context.watch<AppStateProvider>();
     _syncSearchController(appState.searchQuery);
 
@@ -43,10 +45,8 @@ class _HomeSearchScreenState extends State<HomeSearchScreen> {
     final isSearching = appState.isSearching;
 
     final subtitleText = isSearching
-        ? (orders.length == 1
-            ? '1 resultado encontrado'
-            : '${orders.length} resultados encontrados')
-        : 'Exibindo as 10 OS mais recentes';
+        ? l10n.searchResultsCount(orders.length)
+        : l10n.showingRecentOrders;
 
     return Scaffold(
       appBar: const PecaGarantiaAppBar(),
@@ -62,7 +62,7 @@ class _HomeSearchScreenState extends State<HomeSearchScreen> {
               },
               textInputAction: TextInputAction.search,
               decoration: InputDecoration(
-                hintText: 'Buscar por cliente, telefone, endereço ou aparelho...',
+                hintText: l10n.searchHint,
                 prefixIcon: const Icon(
                   Icons.search_rounded,
                   color: AppColors.navyPrimary,
@@ -74,7 +74,7 @@ class _HomeSearchScreenState extends State<HomeSearchScreen> {
                           context.read<AppStateProvider>().updateSearchQuery('');
                         },
                         icon: const Icon(Icons.close_rounded),
-                        tooltip: 'Limpar filtro',
+                        tooltip: l10n.clearFilterTooltip,
                       )
                     : null,
                 fillColor: Colors.white,
@@ -102,7 +102,9 @@ class _HomeSearchScreenState extends State<HomeSearchScreen> {
             child: Row(
               children: [
                 Icon(
-                  isSearching ? Icons.filter_list_rounded : Icons.schedule_rounded,
+                  isSearching
+                      ? Icons.filter_list_rounded
+                      : Icons.schedule_rounded,
                   size: 16,
                   color: AppColors.textSecondary,
                 ),
@@ -163,9 +165,9 @@ class _HomeSearchScreenState extends State<HomeSearchScreen> {
           context.read<AppStateProvider>().startNewOrder();
         },
         icon: const Icon(Icons.add_rounded),
-        label: const Text(
-          '+ Nova OS',
-          style: TextStyle(fontWeight: FontWeight.w700),
+        label: Text(
+          l10n.fabNewOrder,
+          style: const TextStyle(fontWeight: FontWeight.w700),
         ),
       ),
     );
@@ -183,6 +185,7 @@ class _OrderSummaryCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final client = orderView.client;
     final appliance = orderView.appliance;
     final order = orderView.order;
@@ -190,6 +193,10 @@ class _OrderSummaryCard extends StatelessWidget {
     final phone = client.phone?.trim() ?? '';
     final address = client.address?.trim() ?? '';
     final parts = order.partsReplaced.trim();
+    final applianceDisplay = l10n.formatApplianceDisplay(
+      appliance.type,
+      appliance.brandModel,
+    );
 
     return Card(
       clipBehavior: Clip.antiAlias,
@@ -286,7 +293,7 @@ class _OrderSummaryCard extends StatelessWidget {
                   const SizedBox(width: 6),
                   Expanded(
                     child: Text(
-                      appliance.displayName,
+                      applianceDisplay,
                       style: const TextStyle(
                         fontSize: 14,
                         fontWeight: FontWeight.w600,
@@ -318,7 +325,7 @@ class _OrderSummaryCard extends StatelessWidget {
                     borderRadius: BorderRadius.circular(8),
                   ),
                   child: Text(
-                    'Peças trocadas: $parts',
+                    l10n.partsReplacedPrefix(parts),
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
@@ -367,6 +374,8 @@ class _EmptyOrdersView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
+
     return Center(
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 28),
@@ -382,9 +391,7 @@ class _EmptyOrdersView extends StatelessWidget {
             ),
             const SizedBox(height: 14),
             Text(
-              isSearching
-                  ? 'Nenhuma OS encontrada para esta busca'
-                  : 'Nenhuma Ordem de Serviço registrada',
+              isSearching ? l10n.emptySearchTitle : l10n.emptyOrdersTitle,
               textAlign: TextAlign.center,
               style: const TextStyle(
                 fontSize: 17,
@@ -394,9 +401,7 @@ class _EmptyOrdersView extends StatelessWidget {
             ),
             const SizedBox(height: 6),
             Text(
-              isSearching
-                  ? 'Verifique o nome, telefone, endereço ou modelo do aparelho.'
-                  : 'Cadastre seu primeiro atendimento offline clicando no botão abaixo.',
+              isSearching ? l10n.emptySearchSubtitle : l10n.emptyOrdersSubtitle,
               textAlign: TextAlign.center,
               style: const TextStyle(
                 fontSize: 14,
@@ -408,13 +413,13 @@ class _EmptyOrdersView extends StatelessWidget {
               OutlinedButton.icon(
                 onPressed: onClearSearch,
                 icon: const Icon(Icons.clear_rounded),
-                label: const Text('Limpar busca'),
+                label: Text(l10n.clearSearchButton),
               )
             else
               FilledButton.icon(
                 onPressed: onCreateFirst,
                 icon: const Icon(Icons.add_rounded),
-                label: const Text('Cadastrar primeira OS'),
+                label: Text(l10n.registerFirstOrderButton),
               ),
           ],
         ),

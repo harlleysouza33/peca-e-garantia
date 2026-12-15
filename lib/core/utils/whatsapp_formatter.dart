@@ -1,10 +1,12 @@
+import '../l10n/app_localizations.dart';
 import 'currency_formatter.dart';
 import 'warranty_calculator.dart';
 
 class WhatsAppReceiptFormatter {
   WhatsAppReceiptFormatter._();
 
-  /// Formats a clean WhatsApp service summary according to SDD section 5.2.
+  /// Formats a clean WhatsApp service summary according to SDD section 5.2,
+  /// localized to [l10n] (defaults to Portuguese).
   /// Empty optional values (phone, brand/model, parts replaced, technician
   /// signature) are automatically omitted to keep the receipt clean.
   static String format({
@@ -21,41 +23,49 @@ class WhatsAppReceiptFormatter {
     required DateTime? warrantyEndDate,
     String technicianName = '',
     String technicianPhone = '',
+    AppLocalizations l10n = AppLocalizations.pt,
   }) {
     final buffer = StringBuffer();
-    buffer.writeln('*RESUMO DE ATENDIMENTO*');
+    buffer.writeln(l10n.receiptHeader);
 
     final trimmedPhone = (clientPhone ?? '').trim();
     if (trimmedPhone.isNotEmpty) {
-      buffer.writeln('Cliente: ${clientName.trim()} ($trimmedPhone)');
+      buffer.writeln(
+        '${l10n.receiptClient}: ${clientName.trim()} ($trimmedPhone)',
+      );
     } else {
-      buffer.writeln('Cliente: ${clientName.trim()}');
+      buffer.writeln('${l10n.receiptClient}: ${clientName.trim()}');
     }
 
+    final localizedType = l10n.translateApplianceType(applianceType.trim());
     final trimmedBrand = (applianceBrandModel ?? '').trim();
     if (trimmedBrand.isNotEmpty) {
-      buffer.writeln('Aparelho: ${applianceType.trim()} - $trimmedBrand');
+      buffer.writeln('${l10n.receiptAppliance}: $localizedType - $trimmedBrand');
     } else {
-      buffer.writeln('Aparelho: ${applianceType.trim()}');
+      buffer.writeln('${l10n.receiptAppliance}: $localizedType');
     }
 
-    buffer.writeln('Data: ${WarrantyCalculator.formatBrDate(serviceDate)}');
-    buffer.writeln('Defeito: ${defectDescription.trim()}');
+    buffer.writeln(
+      '${l10n.receiptDate}: ${WarrantyCalculator.formatBrDate(serviceDate)}',
+    );
+    buffer.writeln('${l10n.receiptDefect}: ${defectDescription.trim()}');
 
     final trimmedParts = partsReplaced.trim();
     if (trimmedParts.isNotEmpty) {
-      buffer.writeln('Peças trocadas: $trimmedParts');
+      buffer.writeln('${l10n.receiptParts}: $trimmedParts');
     }
 
-    buffer.writeln('Valor: ${CurrencyFormatter.formatCents(amountCents)}');
+    buffer.writeln(
+      '${l10n.receiptValue}: ${CurrencyFormatter.formatCents(amountCents)}',
+    );
 
     if (noWarranty || warrantyEndDate == null) {
-      buffer.write('Garantia: Sem garantia');
+      buffer.write('${l10n.receiptWarranty}: ${l10n.noWarrantyLabel}');
     } else {
-      final monthLabel = warrantyMonths == 1 ? 'mês' : 'meses';
+      final formattedEnd = WarrantyCalculator.formatBrDate(warrantyEndDate);
       buffer.write(
-        'Garantia: $warrantyMonths $monthLabel - válida até '
-        '${WarrantyCalculator.formatBrDate(warrantyEndDate)}',
+        '${l10n.receiptWarranty}: '
+        '${l10n.receiptWarrantyValidUntil(warrantyMonths, formattedEnd)}',
       );
     }
 
@@ -65,11 +75,11 @@ class WhatsAppReceiptFormatter {
       buffer.writeln();
       buffer.writeln();
       if (techName.isNotEmpty && techPhone.isNotEmpty) {
-        buffer.write('Técnico: $techName • $techPhone');
+        buffer.write('${l10n.receiptTechnician}: $techName • $techPhone');
       } else if (techName.isNotEmpty) {
-        buffer.write('Técnico: $techName');
+        buffer.write('${l10n.receiptTechnician}: $techName');
       } else {
-        buffer.write('Técnico: $techPhone');
+        buffer.write('${l10n.receiptTechnician}: $techPhone');
       }
     }
 

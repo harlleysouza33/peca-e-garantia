@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
+import 'package:peca_e_garantia/core/l10n/app_localizations.dart';
 import 'package:peca_e_garantia/core/utils/currency_formatter.dart';
 import 'package:peca_e_garantia/core/utils/warranty_calculator.dart';
 import 'package:peca_e_garantia/core/utils/whatsapp_formatter.dart';
@@ -181,6 +182,50 @@ void main() {
         'Valor: R\$ 180,00\n'
         'Garantia: Sem garantia',
       );
+    });
+
+    test('traduz recibo do WhatsApp para espanhol e inglês', () {
+      final esText = WhatsAppReceiptFormatter.format(
+        clientName: 'María García',
+        clientPhone: '+34 600 111 222',
+        applianceType: 'Geladeira',
+        applianceBrandModel: 'LG GT32',
+        serviceDate: DateTime(2026, 5, 10),
+        defectDescription: 'No enfría',
+        partsReplaced: 'Sensor',
+        amountCents: 20000,
+        noWarranty: false,
+        warrantyMonths: 1,
+        warrantyEndDate: DateTime(2026, 6, 10),
+        technicianName: 'Pedro',
+        l10n: AppLocalizations.es,
+      );
+
+      expect(esText, contains('*RESUMEN DE SERVICIO*'));
+      expect(esText, contains('Equipo: Refrigerador - LG GT32'));
+      expect(esText, contains('Repuestos cambiados: Sensor'));
+      expect(esText, contains('Garantía: 1 mes - válida hasta 10/06/2026'));
+
+      final enText = WhatsAppReceiptFormatter.format(
+        clientName: 'John Doe',
+        applianceType: 'Máquina de Lavar',
+        applianceBrandModel: 'Whirlpool',
+        serviceDate: DateTime(2026, 5, 10),
+        defectDescription: 'Not spinning',
+        partsReplaced: 'Drain pump',
+        amountCents: 25000,
+        noWarranty: false,
+        warrantyMonths: 3,
+        warrantyEndDate: DateTime(2026, 8, 10),
+        technicianName: 'Mike',
+        l10n: AppLocalizations.en,
+      );
+
+      expect(enText, contains('*SERVICE SUMMARY*'));
+      expect(enText, contains('Appliance: Washing Machine - Whirlpool'));
+      expect(enText, contains('Parts replaced: Drain pump'));
+      expect(enText, contains('Warranty: 3 months - valid until 10/08/2026'));
+      expect(enText, contains('Technician: Mike'));
     });
   });
 }

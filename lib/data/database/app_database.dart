@@ -8,7 +8,7 @@ class AppDatabase {
   });
 
   static const String databaseName = 'peca_e_garantia.db';
-  static const int databaseVersion = 1;
+  static const int databaseVersion = 2;
 
   final String? customPath;
   final DatabaseFactory? databaseFactoryOverride;
@@ -25,7 +25,8 @@ class AppDatabase {
 
   Future<Database> _initDatabase() async {
     final factory = databaseFactoryOverride ?? databaseFactory;
-    final dbPath = customPath ?? p.join(await factory.getDatabasesPath(), databaseName);
+    final dbPath =
+        customPath ?? p.join(await factory.getDatabasesPath(), databaseName);
 
     return factory.openDatabase(
       dbPath,
@@ -35,6 +36,7 @@ class AppDatabase {
           await db.execute('PRAGMA foreign_keys = ON');
         },
         onCreate: _onCreate,
+        onUpgrade: _onUpgrade,
       ),
     );
   }
@@ -77,6 +79,8 @@ class AppDatabase {
       )
     ''');
 
+    await _createExpensesTable(db);
+
     await db.execute(
       'CREATE INDEX idx_clients_search ON clients(name, phone, address)',
     );
@@ -88,6 +92,27 @@ class AppDatabase {
     );
     await db.execute(
       'CREATE INDEX idx_os_appliance ON service_orders(appliance_id)',
+    );
+  }
+
+  Future<void> _onUpgrade(Database db, int oldVersion, int newVersion) async {
+    if (oldVersion < 2) {
+      await _createExpensesTable(db);
+    }
+  }
+
+  Future<void> _createExpensesTable(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS service_order_expenses (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        service_order_id INTEGER NOT NULL,
+        description TEXT NOT NULL,
+        amount_cents INTEGER NOT NULL DEFAULT 0,
+        FOREIGN KEY (service_order_id) REFERENCES service_orders(id) ON DELETE CASCADE
+      )
+    ''');
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_expenses_order ON service_order_expenses(service_order_id)',
     );
   }
 
